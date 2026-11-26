@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kinetix — Connected Fleet Intelligence & Eco-Routing AI</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    .leaflet-container { background: #090d16; }
+    .leaflet-tile-pane {
+      filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%);
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+  <div class="max-w-7xl mx-auto p-5">
+    <!-- Header -->
+    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-slate-800 pb-4">
+      <div>
+        <div class="flex items-center gap-3">
+          <span class="h-3 w-3 rounded-full bg-emerald-400 animate-ping"></span>
+          <h1 class="text-2xl font-bold tracking-tight text-white">KINETIX <span class="text-emerald-400 font-normal">| Connected Fleet AI</span></h1>
+          <span class="text-xs bg-slate-800 text-slate-300 px-2.5 py-0.5 rounded-full border border-slate-700 font-mono">Kafka / Condense Ready</span>
+        </div>
+        <p class="text-slate-400 text-xs mt-1">Multi-Vehicle CAN/OBD-II Stream • RandomForest Behavior & Eco-Range ML • IsolationForest Anomaly Engine</p>
+      </div>
+
+      <!-- Fleet-Wide KPIs -->
+      <div class="grid grid-cols-3 gap-3 text-center">
+        <div class="bg-slate-900 border border-slate-800 px-4 py-2 rounded-xl">
+          <div class="text-[11px] text-slate-400 uppercase">Fleet Eco Score</div>
+          <div id="fleet-score" class="text-xl font-bold text-emerald-400">--</div>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 px-4 py-2 rounded-xl">
+          <div class="text-[11px] text-slate-400 uppercase">Fleet Excess Draw</div>
+          <div id="fleet-waste" class="text-xl font-bold text-amber-400">-- kW</div>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 px-4 py-2 rounded-xl">
+          <div class="text-[11px] text-slate-400 uppercase">Live Anomalies</div>
+          <div id="fleet-anomalies" class="text-xl font-bold text-rose-400">0</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Grid: Map + Fleet Selector -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 mt-4">
+      <!-- Live Interactive Map -->
+      <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col">
+        <div class="flex justify-between items-center mb-2">
+          <h2 class="text-sm font-semibold text-slate-200">Live Fleet Geospatial Telemetry (Click any vehicle)</h2>
+          <div class="flex gap-3 text-xs">
+            <span class="flex items-center gap-1 text-emerald-400"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"></span>Eco</span>
+            <span class="flex items-center gap-1 text-sky-400"><span class="w-2.5 h-2.5 rounded-full bg-sky-400 inline-block"></span>Normal</span>
+            <span class="flex items-center gap-1 text-rose-500"><span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>Aggressive</span>
+          </div>
+        </div>
+        <div id="map" class="w-full h-80 rounded-xl border border-slate-800 z-0"></div>
+      </div>
+
+      <!-- Fleet Roster & Mode Override -->
+      <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between">
+        <div>
+          <h2 class="text-sm font-semibold text-slate-200 mb-3">Active Fleet Roster (Click row to inspect)</h2>
+          <div id="fleet-list" class="space-y-2"></div>
+        </div>
+
+        <!-- Selected Vehicle Demo Override -->
+        <div class="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between">
+          <span class="text-xs text-slate-400">Override <strong id="control-vid" class="text-white">KTX-101</strong> mode:</span>
+          <div class="flex gap-1.5">
+            <button onclick="changeMode('eco')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-600 hover:text-white transition">Eco</button>
+            <button onclick="changeMode('normal')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-sky-600/20 text-sky-300 border border-sky-500/40 hover:bg-sky-600 hover:text-white transition">Normal</button>
+            <button onclick="changeMode('aggressive')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-rose-600/20 text-rose-300 border border-rose-500/40 hover:bg-rose-600 hover:text-white transition">Aggressive</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Selected Vehicle Deep Telemetry & Coaching -->
+    <div id="coaching-banner" class="mt-4 p-3.5 rounded-xl bg-slate-900 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div class="flex items-center gap-3">
+        <span id="sel-badge" class="text-xs font-bold uppercase px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300">ECO</span>
+        <span id="sel-advice" class="text-sm font-medium text-slate-200">Initializing AI telemetry stream...</span>
+      </div>
+      <div class="text-xs font-mono text-slate-400">
+        Inspecting: <span id="sel-header" class="text-white font-semibold">KTX-101 (Aarav S.)</span>
+      </div>
+    </div>
+
+    <!-- Selected Vehicle KPIs -->
+    <div class="grid grid-cols-2 lg:grid-cols-5 gap-3 mt-4">
+      <div class="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
+        <div class="text-xs text-slate-400">Driver Score</div>
+        <div class="mt-1 flex items-baseline gap-1">
+          <span id="sel-score" class="text-3xl font-bold text-emerald-400">--</span>
+          <span class="text-xs text-slate-500">/100</span>
+        </div>
+        <div class="text-[11px] text-slate-500 mt-1">15s sliding window</div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
+        <div class="text-xs text-slate-400">Speed & Motor</div>
+        <div class="mt-1 flex items-baseline gap-1">
+          <span id="sel-speed" class="text-3xl font-bold text-white">--</span>
+          <span class="text-xs text-slate-400">km/h</span>
+        </div>
+        <div class="text-[11px] text-slate-400 mt-1"><span id="sel-rpm">--</span> RPM • <span id="sel-temp">--</span>°C</div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
+        <div class="text-xs text-slate-400">EV Battery & Range</div>
+        <div class="mt-1 flex items-baseline gap-1">
+          <span id="sel-range" class="text-3xl font-bold text-sky-400">--</span>
+          <span class="text-xs text-slate-400">km</span>
+        </div>
+        <div class="text-[11px] text-rose-400 mt-1">Range penalty: <span id="sel-range-lost">0</span> km (<span id="sel-soc">--</span>% SoC)</div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
+        <div class="text-xs text-slate-400">Energy Waste</div>
+        <div class="mt-1 flex items-baseline gap-1">
+          <span id="sel-waste-pct" class="text-3xl font-bold text-amber-400">--</span>
+          <span class="text-xs text-slate-400">%</span>
+        </div>
+        <div class="text-[11px] text-slate-400 mt-1">+<span id="sel-waste-kw">0</span> kW over eco baseline</div>
+      </div>
+
+      <div class="col-span-2 lg:col-span-1 bg-slate-900 border border-slate-800 p-4 rounded-2xl">
+        <div class="text-xs text-slate-400">CAN Inputs</div>
+        <div class="mt-1.5 space-y-1 text-xs font-mono">
+          <div class="flex justify-between"><span class="text-slate-400">Throttle:</span><span id="sel-throttle" class="text-white">--%</span></div>
+          <div class="flex justify-between"><span class="text-slate-400">Brake:</span><span id="sel-brake" class="text-white">--%</span></div>
+          <div class="flex justify-between"><span class="text-slate-400">Lat-G:</span><span id="sel-latg" class="text-white">--g</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Row: Live Chart + IsolationForest Anomaly Feed -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 mt-4">
+      <div class="lg:col-span-7 bg-slate-900 border border-slate-800 p-4 rounded-2xl">
+        <h2 class="text-sm font-semibold text-slate-200 mb-2">Live Power Draw vs. AI Eco-Baseline (Selected Vehicle)</h2>
+        <canvas id="energyChart" height="115"></canvas>
+      </div>
+
+      <div class="lg:col-span-5 bg-slate-900 border border-slate-800 p-4 rounded-2xl">
+        <div class="flex justify-between items-center mb-2">
+          <h2 class="text-sm font-semibold text-slate-200">IsolationForest Anomaly Incident Log</h2>
+          <span class="text-[11px] text-rose-400 font-mono">LIVE FEED</span>
+        </div>
+        <div id="incident-list" class="space-y-2 max-h-56 overflow-y-auto text-xs">
+          <div class="text-slate-500 italic">No anomalies detected yet...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let selectedVehicleId = "KTX-101";
+    const markers = {};
+
+    // Initialize Dark Mode OpenStreetMap centered on Lucknow (No API Key Required)
+    const map = L.map('map', { zoomControl: false }).setView([26.8475, 80.9465], 14);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
+      maxZoom: 19
+    }).addTo(map);
+
+    // Chart.js setup
+    const ctx = document.getElementById('energyChart').getContext('2d');
+    const energyChart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [
+          { label: 'Actual Draw (kW)', data: [], borderColor: '#f43f5e', backgroundColor: 'rgba(244,63,94,0.12)', borderWidth: 2, tension: 0.3, fill: true },
+          { label: 'AI Eco Baseline (kW)', data: [], borderColor: '#10b981', borderWidth: 2, borderDash: [5, 5], tension: 0.3 }
+        ]
+      },
+      options: {
+        responsive: true,
+        animation: false,
+        scales: {
+          x: { ticks: { color: '#64748b', maxTicksLimit: 8 }, grid: { color: '#1e293b' } },
+          y: { ticks: { color: '#64748b' }, grid: { color: '#1e293b' }, min: 0 }
+        },
+        plugins: { legend: { labels: { color: '#cbd5e1', boxWidth: 12 } } }
+      }
+    });
+
+    function selectVehicle(vid) {
+      if (selectedVehicleId !== vid) {
+        selectedVehicleId = vid;
+        energyChart.data.labels = [];
+        energyChart.data.datasets[0].data = [];
+        energyChart.data.datasets[1].data = [];
+      }
+    }
+
+    async function changeMode(mode) {
+      await fetch('/set-mode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ vehicle_id: selectedVehicleId, mode })
+      });
+    }
+
+    function getBehaviorColor(behavior) {
+      if (behavior === 'eco') return '#10b981';
+      if (behavior === 'aggressive') return '#f43f5e';
+      return '#38bdf8';
+    }
+
+    const ws = new WebSocket(`ws://${window.location.host}/ws/fleet`);
+    ws.onmessage = (event) => {
+      const payload = JSON.parse(event.data);
+      const summary = payload.fleet_summary;
+
+      document.getElementById('fleet-score').innerText = summary.avg_fleet_score;
+      document.getElementById('fleet-waste').innerText = `${summary.total_waste_kw} kW`;
+      document.getElementById('fleet-anomalies').innerText = summary.active_anomalies;
+
+      const fleetListEl = document.getElementById('fleet-list');
+      fleetListEl.innerHTML = '';
+
+      payload.vehicles.forEach(v => {
+        const color = getBehaviorColor(v.ai.behavior);
+        const isSelected = v.vehicle_id === selectedVehicleId;
+
+        // Update Map Marker
+        if (!markers[v.vehicle_id]) {
+          markers[v.vehicle_id] = L.circleMarker([v.gps.lat, v.gps.lon], {
+            radius: 9,
+            fillColor: color,
+            color: '#ffffff',
+            weight: 2,
+            fillOpacity: 0.95
+          }).addTo(map).on('click', () => selectVehicle(v.vehicle_id));
+        } else {
+          markers[v.vehicle_id].setLatLng([v.gps.lat, v.gps.lon]);
+          markers[v.vehicle_id].setStyle({
+            fillColor: color,
+            radius: isSelected ? 12 : 8,
+            weight: isSelected ? 3 : 1.5
+          });
+        }
+        markers[v.vehicle_id].bindTooltip(`${v.vehicle_id} (${v.ai.rolling_score})`, { permanent: false });
+
+        // Render Fleet Roster Row
+        const row = document.createElement('div');
+        row.onclick = () => selectVehicle(v.vehicle_id);
+        row.className = `p-2.5 rounded-xl border cursor-pointer flex items-center justify-between transition ${
+          isSelected ? 'bg-slate-800/90 border-sky-500' : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
+        }`;
+        row.innerHTML = `
+          <div class="flex items-center gap-2.5">
+            <span class="w-2.5 h-2.5 rounded-full" style="background:${color}"></span>
+            <div>
+              <div class="text-xs font-bold text-white">${v.vehicle_id} <span class="font-normal text-slate-400">• ${v.driver_name}</span></div>
+              <div class="text-[11px] text-slate-500">${v.speed_kmh} km/h • ${v.battery_soc_pct}% SoC</div>
+            </div>
+          </div>
+          <div class="text-right">
+            <div class="text-sm font-bold" style="color:${color}">${v.ai.rolling_score}</div>
+            <div class="text-[10px] uppercase text-slate-400">${v.ai.behavior}</div>
+          </div>
+        `;
+        fleetListEl.appendChild(row);
+
+        // Update Selected Vehicle Deep Dive
+        if (isSelected) {
+          document.getElementById('control-vid').innerText = v.vehicle_id;
+          document.getElementById('sel-header').innerText = `${v.vehicle_id} (${v.driver_name})`;
+          document.getElementById('sel-advice').innerText = v.ai.advice;
+          document.getElementById('sel-score').innerText = v.ai.rolling_score;
+          document.getElementById('sel-score').style.color = color;
+          document.getElementById('sel-speed').innerText = v.speed_kmh;
+          document.getElementById('sel-rpm').innerText = v.rpm;
+          document.getElementById('sel-temp').innerText = v.motor_temp_c;
+          document.getElementById('sel-range').innerText = v.ai.projected_range_km;
+          document.getElementById('sel-range-lost').innerText = v.ai.range_lost_km;
+          document.getElementById('sel-soc').innerText = v.battery_soc_pct;
+          document.getElementById('sel-waste-pct').innerText = v.ai.waste_pct;
+          document.getElementById('sel-waste-kw').innerText = v.ai.waste_kw;
+          document.getElementById('sel-throttle').innerText = `${v.throttle_pct}%`;
+          document.getElementById('sel-brake').innerText = `${v.brake_pct}%`;
+          document.getElementById('sel-latg').innerText = `${v.lateral_g}g`;
+
+          const badge = document.getElementById('sel-badge');
+          badge.innerText = v.ai.behavior.toUpperCase();
+          badge.style.backgroundColor = `${color}33`;
+          badge.style.color = color;
+
+          const timeLabel = new Date(v.timestamp).toLocaleTimeString();
+          energyChart.data.labels.push(timeLabel);
+          energyChart.data.datasets[0].data.push(v.energy_draw_kw);
+          energyChart.data.datasets[1].data.push(v.ai.eco_baseline_kw);
+          if (energyChart.data.labels.length > 20) {
+            energyChart.data.labels.shift();
+            energyChart.data.datasets[0].data.shift();
+            energyChart.data.datasets[1].data.shift();
+          }
+          energyChart.update();
+        }
+      });
+
+      // Render Incident Feed
+      const incEl = document.getElementById('incident-list');
+      if (payload.incidents.length > 0) {
+        incEl.innerHTML = payload.incidents.map(inc => `
+          <div class="p-2.5 rounded-lg bg-rose-950/30 border border-rose-500/30 flex justify-between items-start">
+            <div>
+              <span class="font-bold text-rose-400">${inc.vehicle_id}</span>
+              <span class="text-slate-300"> — ${inc.reason}</span>
+              <div class="text-[11px] text-slate-400">Driver: ${inc.driver} • Speed: ${inc.speed} km/h</div>
+            </div>
+            <span class="font-mono text-[10px] text-slate-400">${inc.time}</span>
+          </div>
+        `).join('');
+      }
+    };
+  </script>
+</body>
+</html>
